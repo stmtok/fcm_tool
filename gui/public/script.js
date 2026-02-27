@@ -1,25 +1,56 @@
-const statusEl = document.getElementById('status');
-const tokensTextarea = document.getElementById('deviceTokens');
-const payloadTextarea = document.getElementById('payload');
-const saveNameInput = document.getElementById('saveName');
-const savedListDiv = document.getElementById('savedList');
-const sendBtn = document.getElementById('sendBtn');
-const tokenCountEl = document.getElementById('tokenCount');
-const failedTokensArea = document.getElementById('failedTokensArea');
-const failedTokensTextarea = document.getElementById('failedTokens');
-const failedSummary = document.getElementById('failedSummary');
+// ── DOM refs ──────────────────────────────────────────────────
+const statusEl         = document.getElementById('status');
+const tokensTextarea   = document.getElementById('deviceTokens');
+const payloadTextarea  = document.getElementById('payload');
+const saveNameInput    = document.getElementById('saveName');
+const savedListDiv     = document.getElementById('savedList');
+const sendBtn          = document.getElementById('sendBtn');
+const tokenBadge       = document.getElementById('tokenCount');
+const failedSection    = document.getElementById('failedSection');
+const failedTokensArea = document.getElementById('failedTokens');
+const failedSummary    = document.getElementById('failedSummary');
 
-// トークン件数をリアルタイム更新
-function updateTokenCount() {
-  const count = tokensTextarea.value
-    .split('\n')
-    .map((t) => t.trim())
-    .filter((t) => t.length > 0).length;
-  tokenCountEl.textContent = `${count} 件`;
+// 現在ロードしている設定名（未ロード時は null）
+let activeConfigName = null;
+
+// ── Token input ───────────────────────────────────────────────
+
+function parseTokens(text) {
+  // 改行・カンマ・スペースをすべて区切り文字として扱う
+  return text.split(/[\s,]+/).map((t) => t.trim()).filter((t) => t.length > 0);
 }
 
-function updateStatus(message, isError = false) {
-  statusEl.className = isError ? 'status-error' : 'status-success';
+function normalizeTokenInput() {
+  const tokens = parseTokens(tokensTextarea.value);
+  tokensTextarea.value = tokens.join('\n');
+  refreshTokenBadge(tokens.length);
+}
+
+function refreshTokenBadge(count) {
+  tokenBadge.textContent = count;
+  tokenBadge.className = 'token-badge' + (count === 0 ? ' zero' : '');
+}
+
+// ペースト直後に正規化（ペーストが DOM に反映されてから実行）
+tokensTextarea.addEventListener('paste', () => setTimeout(normalizeTokenInput, 0));
+
+// フォーカスを外したときも正規化
+tokensTextarea.addEventListener('blur', normalizeTokenInput);
+
+// 入力中はバッジだけリアルタイム更新
+tokensTextarea.addEventListener('input', () => {
+  refreshTokenBadge(parseTokens(tokensTextarea.value).length);
+});
+
+// 保存名 input で Enter → 保存
+saveNameInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') saveConfig();
+});
+
+// ── Status ────────────────────────────────────────────────────
+
+function updateStatus(message, type = 'success') {
+  statusEl.className = `status-${type}`;
   statusEl.textContent = message;
 }
 
@@ -28,51 +59,37 @@ function clearStatus() {
   statusEl.textContent = '';
 }
 
-// JSON 整形（末尾カンマ自動除去）
+// ── JSON format ───────────────────────────────────────────────
+
 function formatJson() {
   clearStatus();
-  let json = payloadTextarea.value.trim();
-  json = json.replace(/,\s*([}\]])/g, '$1');
-
+  const cleaned = payloadTextarea.value.trim().replace(/,\s*([}\]])/g, '$1');
   try {
-    payloadTextarea.value = JSON.stringify(JSON.parse(json), null, 2);
-    updateStatus('JSON を整形しました。');
+    payloadTextarea.value = JSON.stringify(JSON.parse(cleaned), null, 2);
+    updateStatus('JSON を整形しました。', 'idle');
   } catch {
-    updateStatus('無効な JSON 形式です。', true);
+    updateStatus('無効な JSON 形式です。', 'error');
   }
 }
 
-// FCM 送信
+// ── Send ──────────────────────────────────────────────────────
+
 async function sendMessage() {
   clearStatus();
-  failedTokensArea.style.display = 'none';
+  failedSection.style.display = 'none';
 
-  const tokens = tokensTextarea.value
-    .split('\n')
-    .map((t) => t.trim())
-    .filter((t) => t.length > 0);
-
+  const tokens = parseTokens(tokensTextarea.value);
   const payloadText = payloadTextarea.value.trim();
 
-  if (tokens.length === 0) {
-    updateStatus('トークンを入力してください。', true);
-    return;
-  }
-  if (!payloadText) {
-    updateStatus('ペイロードを入力してください。', true);
-    return;
-  }
+  if (tokens.length === 0) { updateStatus('トークンを入力してください。', 'error'); return; }
+  if (!payloadText)         { updateStatus('ペイロードを入力してください。', 'error'); return; }
 
   let payload;
-  try {
-    payload = JSON.parse(payloadText);
-  } catch {
-    updateStatus('ペイロードの JSON 形式が不正です。', true);
-    return;
-  }
+  try { payload = JSON.parse(payloadText); }
+  catch { updateStatus('ペイロードの JSON 形式が不正です。', 'error'); return; }
 
   sendBtn.disabled = true;
-  updateStatus(`送信中... (${tokens.length} 件)`);
+  updateStatus(`送信中... (${tokens.length} 件)`, 'idle');
 
   try {
     const res = await fetch('/send', {
@@ -80,66 +97,65 @@ async function sendMessage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tokens, payload }),
     });
-
     const result = await res.json();
 
-    if (!res.ok) {
-      updateStatus(`送信失敗: ${result.error}`, true);
-      return;
-    }
+    if (!res.ok) { updateStatus(`送信失敗: ${result.error}`, 'error'); return; }
 
-    const msg =
-      `送信完了: 成功 ${result.successCount} 件 / 失敗 ${result.failureCount} 件` +
-      ` (計 ${result.totalTokens} 件)`;
-    updateStatus(msg, result.failureCount > 0);
+    const type = result.failureCount > 0 ? 'error' : 'success';
+    updateStatus(
+      `送信完了: 成功 ${result.successCount} 件 / 失敗 ${result.failureCount} 件  (計 ${result.totalTokens} 件)`,
+      type,
+    );
 
-    if (result.failureCount > 0 && result.failedTokens && result.failedTokens.length > 0) {
-      const lines = result.failedTokens.map((t) => `${t.token}  [${t.errorCode || 'unknown'}]`);
-      failedTokensTextarea.value = lines.join('\n');
-      failedSummary.textContent = `失敗したトークン一覧 (${result.failureCount} 件)`;
-      failedTokensArea.style.display = '';
-      failedTokensArea.open = true;
+    if (result.failureCount > 0 && result.failedTokens?.length > 0) {
+      failedTokensArea.value = result.failedTokens
+        .map((t) => `${t.token}  [${t.errorCode || 'unknown'}]`)
+        .join('\n');
+      failedSummary.textContent = `失敗したトークン (${result.failureCount} 件)`;
+      failedSection.style.display = '';
+      failedSection.open = true;
     }
   } catch (e) {
-    updateStatus(`エラーが発生しました: ${e.message}`, true);
+    updateStatus(`エラー: ${e.message}`, 'error');
   } finally {
     sendBtn.disabled = false;
   }
 }
 
 function copyFailedTokens() {
-  const tokens = failedTokensTextarea.value
+  const tokens = failedTokensArea.value
     .split('\n')
-    .map((line) => line.split('  [')[0].trim())
+    .map((l) => l.split('  [')[0].trim())
     .filter((t) => t.length > 0)
     .join('\n');
-
   navigator.clipboard.writeText(tokens).then(() => {
-    updateStatus('失敗トークンをクリップボードにコピーしました。');
+    updateStatus('クリップボードにコピーしました。', 'idle');
   });
 }
 
-// 保存
+// ── Active config state ───────────────────────────────────────
+
+function setActiveConfig(name) {
+  activeConfigName = name;
+  saveNameInput.value = name ?? '';
+  // サイドバーのアクティブ状態を更新
+  document.querySelectorAll('.saved-item').forEach((el) => {
+    el.classList.toggle('active', el.dataset.name === name);
+  });
+}
+
+// ── Save / Load / Delete ──────────────────────────────────────
+
 async function saveConfig() {
   const name = saveNameInput.value.trim();
-  const tokens = tokensTextarea.value
-    .split('\n')
-    .map((t) => t.trim())
-    .filter((t) => t.length > 0);
-  const payloadText = payloadTextarea.value.trim();
+  if (!name) { saveNameInput.focus(); return; }
 
-  if (!name) { alert('保存名を入力してください。'); return; }
-  if (tokens.length === 0) { alert('トークンを入力してください。'); return; }
+  const tokens = parseTokens(tokensTextarea.value);
+  if (tokens.length === 0) { updateStatus('トークンを入力してください。', 'error'); return; }
 
   let payload;
-  try {
-    payload = JSON.parse(payloadText);
-  } catch {
-    alert('ペイロードが有効な JSON 形式ではありません。');
-    return;
-  }
-
-  updateStatus(`"${name}" を保存中...`);
+  try { payload = JSON.parse(payloadTextarea.value.trim()); }
+  catch { updateStatus('ペイロードが有効な JSON 形式ではありません。', 'error'); return; }
 
   try {
     const res = await fetch('/saved', {
@@ -147,103 +163,86 @@ async function saveConfig() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, tokens, payload }),
     });
-
     const result = await res.json();
+    if (!res.ok) { updateStatus(`保存失敗: ${result.error}`, 'error'); return; }
 
-    if (!res.ok) {
-      updateStatus(`保存失敗: ${result.error}`, true);
-      return;
-    }
-
-    updateStatus(result.message);
-    saveNameInput.value = '';
+    updateStatus(result.message, 'success');
+    setActiveConfig(name);
     await loadSavedList();
   } catch (e) {
-    updateStatus(`保存中にエラーが発生しました: ${e.message}`, true);
+    updateStatus(`保存エラー: ${e.message}`, 'error');
   }
 }
 
-// 読み込み
 async function loadConfig(name) {
-  updateStatus(`"${name}" を読み込み中...`);
-
   try {
     const res = await fetch(`/saved/${encodeURIComponent(name)}`);
     const result = await res.json();
-
-    if (!res.ok) {
-      updateStatus(`読み込み失敗: ${result.error}`, true);
-      return;
-    }
+    if (!res.ok) { updateStatus(`読み込み失敗: ${result.error}`, 'error'); return; }
 
     tokensTextarea.value = result.tokens.join('\n');
     payloadTextarea.value = JSON.stringify(result.payload, null, 2);
-    updateTokenCount();
-    updateStatus(`"${name}" を読み込みました。`);
+    refreshTokenBadge(result.tokens.length);
+    setActiveConfig(name);
+    clearStatus();
   } catch (e) {
-    updateStatus(`読み込み中にエラーが発生しました: ${e.message}`, true);
+    updateStatus(`読み込みエラー: ${e.message}`, 'error');
   }
 }
 
-// 削除
 async function deleteConfig(name) {
   if (!confirm(`"${name}" を削除しますか？`)) return;
-
   try {
     const res = await fetch(`/saved/${encodeURIComponent(name)}`, { method: 'DELETE' });
     const result = await res.json();
+    if (!res.ok) { updateStatus(`削除失敗: ${result.error}`, 'error'); return; }
 
-    if (!res.ok) {
-      updateStatus(`削除失敗: ${result.error}`, true);
-      return;
-    }
-
-    updateStatus(result.message);
+    if (activeConfigName === name) setActiveConfig(null);
+    updateStatus(result.message, 'success');
     await loadSavedList();
   } catch (e) {
-    updateStatus(`削除中にエラーが発生しました: ${e.message}`, true);
+    updateStatus(`削除エラー: ${e.message}`, 'error');
   }
 }
 
-// 保存済みリストを取得して表示
 async function loadSavedList() {
-  savedListDiv.textContent = '読み込み中...';
-
   try {
     const res = await fetch('/saved');
     const result = await res.json();
 
-    if (!res.ok) {
-      savedListDiv.textContent = 'リストの読み込みに失敗しました。';
+    if (!res.ok || !result.names) {
+      savedListDiv.innerHTML = '<div class="saved-list-empty">読み込みに失敗しました</div>';
       return;
     }
 
     if (result.names.length === 0) {
-      savedListDiv.textContent = '保存された設定はありません。';
+      savedListDiv.innerHTML = '<div class="saved-list-empty">保存された設定はありません</div>';
       return;
     }
 
     savedListDiv.innerHTML = '';
     for (const name of result.names) {
       const item = document.createElement('div');
-      item.className = 'saved-item';
+      item.className = 'saved-item' + (name === activeConfigName ? ' active' : '');
+      item.dataset.name = name;
 
       const loadBtn = document.createElement('button');
       loadBtn.className = 'btn-load';
       loadBtn.textContent = name;
+      loadBtn.title = name;
       loadBtn.onclick = () => loadConfig(name);
 
-      const deleteBtn = document.createElement('button');
-      deleteBtn.className = 'btn-danger';
-      deleteBtn.title = '削除';
-      deleteBtn.textContent = '✕';
-      deleteBtn.onclick = () => deleteConfig(name);
+      const delBtn = document.createElement('button');
+      delBtn.className = 'btn-delete';
+      delBtn.textContent = '✕';
+      delBtn.title = '削除';
+      delBtn.onclick = (e) => { e.stopPropagation(); deleteConfig(name); };
 
       item.appendChild(loadBtn);
-      item.appendChild(deleteBtn);
+      item.appendChild(delBtn);
       savedListDiv.appendChild(item);
     }
   } catch {
-    savedListDiv.textContent = 'リスト取得 API への接続に失敗しました。';
+    savedListDiv.innerHTML = '<div class="saved-list-empty">接続に失敗しました</div>';
   }
 }
