@@ -1,219 +1,249 @@
-const BACKEND_URL = '/send'; 
-const SAVE_URL = '/save';
-const LOAD_URL = '/load';
-const LIST_URL = '/list';
-
-const statusElement = document.getElementById('status');
+const statusEl = document.getElementById('status');
 const tokensTextarea = document.getElementById('deviceTokens');
 const payloadTextarea = document.getElementById('payload');
 const saveNameInput = document.getElementById('saveName');
 const savedListDiv = document.getElementById('savedList');
+const sendBtn = document.getElementById('sendBtn');
+const tokenCountEl = document.getElementById('tokenCount');
+const failedTokensArea = document.getElementById('failedTokensArea');
+const failedTokensTextarea = document.getElementById('failedTokens');
+const failedSummary = document.getElementById('failedSummary');
+
+// トークン件数をリアルタイム更新
+function updateTokenCount() {
+  const count = tokensTextarea.value
+    .split('\n')
+    .map((t) => t.trim())
+    .filter((t) => t.length > 0).length;
+  tokenCountEl.textContent = `${count} 件`;
+}
 
 function updateStatus(message, isError = false) {
-    statusElement.className = isError ? 'status-error' : 'status-success';
-    if (!isError) {
-        statusElement.className = '';
-    }
-    statusElement.textContent = message;
+  statusEl.className = isError ? 'status-error' : 'status-success';
+  statusEl.textContent = message;
 }
 
-// JSON整形機能
+function clearStatus() {
+  statusEl.className = '';
+  statusEl.textContent = '';
+}
+
+// JSON 整形（末尾カンマ自動除去）
 function formatJson() {
-    const payloadTextarea = document.getElementById('payload');
-    const statusElement = document.getElementById('status');
-    
-    // ステータスをリセット
-    statusElement.className = ''; 
-    
-    let jsonString = payloadTextarea.value.trim();
+  clearStatus();
+  let json = payloadTextarea.value.trim();
+  json = json.replace(/,\s*([}\]])/g, '$1');
 
-    // -----------------------------------------------------------
-    // ★追加ロジック: 不正な末尾のカンマを安全に削除
-    // -----------------------------------------------------------
-    // 正規表現: 閉じ括弧 '}' または ']' の直前にある任意の空白とカンマを削除
-    // 例: {"key": "value", } -> {"key": "value"}
-    jsonString = jsonString.replace(/,\s*([}\]])/g, '$1');
-    // -----------------------------------------------------------
-
-    try {
-        // クリーンアップされた文字列をパース
-        const payloadObject = JSON.parse(jsonString);
-        
-        // JSONをインデントして整形し、textareaに戻す
-        payloadTextarea.value = JSON.stringify(payloadObject, null, 2);
-        updateStatus('JSONを整形しました。');
-    } catch (e) {
-        updateStatus('❌ 無効なJSON形式です。', true);
-        alert('無効なJSON形式です。'); 
-    }
+  try {
+    payloadTextarea.value = JSON.stringify(JSON.parse(json), null, 2);
+    updateStatus('JSON を整形しました。');
+  } catch {
+    updateStatus('無効な JSON 形式です。', true);
+  }
 }
 
-// FCM送信処理 (変更なし)
+// FCM 送信
 async function sendMessage() {
-    const tokensText = tokensTextarea.value.trim();
-    const tokens = tokensText.split('\n')
-                             .map(t => t.trim())
-                             .filter(t => t.length > 0);
-                             
-    const payloadText = payloadTextarea.value.trim();
-    
-    updateStatus('', false); // ステータスをリセット
+  clearStatus();
+  failedTokensArea.style.display = 'none';
 
-    if (tokens.length === 0 || !payloadText) {
-        updateStatus('トークンとペイロードを入力してください。', true);
-        return;
+  const tokens = tokensTextarea.value
+    .split('\n')
+    .map((t) => t.trim())
+    .filter((t) => t.length > 0);
+
+  const payloadText = payloadTextarea.value.trim();
+
+  if (tokens.length === 0) {
+    updateStatus('トークンを入力してください。', true);
+    return;
+  }
+  if (!payloadText) {
+    updateStatus('ペイロードを入力してください。', true);
+    return;
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(payloadText);
+  } catch {
+    updateStatus('ペイロードの JSON 形式が不正です。', true);
+    return;
+  }
+
+  sendBtn.disabled = true;
+  updateStatus(`送信中... (${tokens.length} 件)`);
+
+  try {
+    const res = await fetch('/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tokens, payload }),
+    });
+
+    const result = await res.json();
+
+    if (!res.ok) {
+      updateStatus(`送信失敗: ${result.error}`, true);
+      return;
     }
 
-    try {
-        const payloadObject = JSON.parse(payloadText);
-        updateStatus(`送信中... (${tokens.length} 件のトークン宛)`);
-        
-        const response = await fetch(BACKEND_URL, { 
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                tokens: tokens,
-                payload: payloadObject
-            })
-        });
+    const msg =
+      `送信完了: 成功 ${result.successCount} 件 / 失敗 ${result.failureCount} 件` +
+      ` (計 ${result.totalTokens} 件)`;
+    updateStatus(msg, result.failureCount > 0);
 
-        const result = await response.json();
-
-        if (response.ok) {
-            let message = `✅ 送信成功: 成功 ${result.successCount} 件 / 失敗 ${result.failureCount} 件`;
-            
-            if (result.failureCount > 0) {
-                 message += `\n (失敗トークンはコンソールを確認してください)`;
-                 console.error('送信失敗の詳細:', result.errors);
-            }
-            updateStatus(message, false);
-        } else {
-            updateStatus(`❌ 送信失敗: ${result.error}`, true);
-            console.error('エラー詳細:', result.error);
-        }
-
-    } catch (e) {
-        updateStatus('❌ エラーが発生しました (JSON形式を確認してください)。', true);
-        console.error(e);
+    if (result.failureCount > 0 && result.failedTokens && result.failedTokens.length > 0) {
+      const lines = result.failedTokens.map((t) => `${t.token}  [${t.errorCode || 'unknown'}]`);
+      failedTokensTextarea.value = lines.join('\n');
+      failedSummary.textContent = `失敗したトークン一覧 (${result.failureCount} 件)`;
+      failedTokensArea.style.display = '';
+      failedTokensArea.open = true;
     }
+  } catch (e) {
+    updateStatus(`エラーが発生しました: ${e.message}`, true);
+  } finally {
+    sendBtn.disabled = false;
+  }
 }
 
+function copyFailedTokens() {
+  const tokens = failedTokensTextarea.value
+    .split('\n')
+    .map((line) => line.split('  [')[0].trim())
+    .filter((t) => t.length > 0)
+    .join('\n');
 
-// ------------------------------------
-// ★追加: 保存・読み出し機能
-// ------------------------------------
-
-/**
- * 現在のトークンとペイロードをテンプレートとして保存
- */
-async function saveTemplate() {
-    const name = saveNameInput.value.trim();
-    const tokensText = tokensTextarea.value.trim();
-    const payloadText = payloadTextarea.value.trim();
-
-    if (!name) {
-        alert('テンプレート名を入力してください。');
-        return;
-    }
-
-    // トークンとペイロードの整形（JSONチェック）
-    try {
-        JSON.parse(payloadText);
-    } catch (e) {
-        alert('ペイロードが有効なJSON形式ではありません。');
-        return;
-    }
-
-    const tokens = tokensText.split('\n')
-                             .map(t => t.trim())
-                             .filter(t => t.length > 0);
-
-    if (tokens.length === 0) {
-        alert('トークンを入力してください。');
-        return;
-    }
-
-    updateStatus(`テンプレート"${name}"を保存中...`);
-    
-    try {
-        const response = await fetch(SAVE_URL, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name, tokens, payload: JSON.parse(payloadText) })
-        });
-        
-        const result = await response.json();
-
-        if (response.ok && result.success) {
-            updateStatus(`✅ ${result.message}`);
-            loadSavedList(); // 保存後にリストを更新
-            saveNameInput.value = ''; // 保存名をクリア
-        } else {
-            updateStatus(`❌ 保存失敗: ${result.error}`, true);
-        }
-
-    } catch (e) {
-        updateStatus('❌ テンプレートの保存中にエラーが発生しました。', true);
-    }
+  navigator.clipboard.writeText(tokens).then(() => {
+    updateStatus('失敗トークンをクリップボードにコピーしました。');
+  });
 }
 
-/**
- * テンプレートを読み出し、フォームに反映
- */
-async function loadTemplate(name) {
-    updateStatus(`テンプレート"${name}"を読み込み中...`);
+// 保存
+async function saveConfig() {
+  const name = saveNameInput.value.trim();
+  const tokens = tokensTextarea.value
+    .split('\n')
+    .map((t) => t.trim())
+    .filter((t) => t.length > 0);
+  const payloadText = payloadTextarea.value.trim();
 
-    try {
-        const response = await fetch(`${LOAD_URL}?name=${encodeURIComponent(name)}`);
-        const result = await response.json();
+  if (!name) { alert('保存名を入力してください。'); return; }
+  if (tokens.length === 0) { alert('トークンを入力してください。'); return; }
 
-        if (response.ok && result.success) {
-            const { tokens, payload } = result.data;
+  let payload;
+  try {
+    payload = JSON.parse(payloadText);
+  } catch {
+    alert('ペイロードが有効な JSON 形式ではありません。');
+    return;
+  }
 
-            // フォームに反映
-            tokensTextarea.value = tokens.join('\n');
-            payloadTextarea.value = JSON.stringify(payload, null, 2); // JSON整形して表示
-            
-            updateStatus(`✅ テンプレート"${name}"を読み込みました。`);
-        } else {
-            updateStatus(`❌ 読み出し失敗: ${result.error}`, true);
-        }
-    } catch (e) {
-        updateStatus('❌ テンプレートの読み出し中にエラーが発生しました。', true);
+  updateStatus(`"${name}" を保存中...`);
+
+  try {
+    const res = await fetch('/saved', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, tokens, payload }),
+    });
+
+    const result = await res.json();
+
+    if (!res.ok) {
+      updateStatus(`保存失敗: ${result.error}`, true);
+      return;
     }
+
+    updateStatus(result.message);
+    saveNameInput.value = '';
+    await loadSavedList();
+  } catch (e) {
+    updateStatus(`保存中にエラーが発生しました: ${e.message}`, true);
+  }
 }
 
-/**
- * 保存済みテンプレートのリストを取得し、UIを更新
- */
+// 読み込み
+async function loadConfig(name) {
+  updateStatus(`"${name}" を読み込み中...`);
+
+  try {
+    const res = await fetch(`/saved/${encodeURIComponent(name)}`);
+    const result = await res.json();
+
+    if (!res.ok) {
+      updateStatus(`読み込み失敗: ${result.error}`, true);
+      return;
+    }
+
+    tokensTextarea.value = result.tokens.join('\n');
+    payloadTextarea.value = JSON.stringify(result.payload, null, 2);
+    updateTokenCount();
+    updateStatus(`"${name}" を読み込みました。`);
+  } catch (e) {
+    updateStatus(`読み込み中にエラーが発生しました: ${e.message}`, true);
+  }
+}
+
+// 削除
+async function deleteConfig(name) {
+  if (!confirm(`"${name}" を削除しますか？`)) return;
+
+  try {
+    const res = await fetch(`/saved/${encodeURIComponent(name)}`, { method: 'DELETE' });
+    const result = await res.json();
+
+    if (!res.ok) {
+      updateStatus(`削除失敗: ${result.error}`, true);
+      return;
+    }
+
+    updateStatus(result.message);
+    await loadSavedList();
+  } catch (e) {
+    updateStatus(`削除中にエラーが発生しました: ${e.message}`, true);
+  }
+}
+
+// 保存済みリストを取得して表示
 async function loadSavedList() {
-    savedListDiv.innerHTML = 'リストを読み込み中...';
-    
-    try {
-        const response = await fetch(LIST_URL);
-        const result = await response.json();
+  savedListDiv.textContent = '読み込み中...';
 
-        if (response.ok && result.success) {
-            if (result.names.length === 0) {
-                savedListDiv.textContent = '保存されたテンプレートはありません。';
-                return;
-            }
+  try {
+    const res = await fetch('/saved');
+    const result = await res.json();
 
-            savedListDiv.innerHTML = '';
-            result.names.forEach(name => {
-                const button = document.createElement('button');
-                button.textContent = name;
-                button.onclick = () => loadTemplate(name);
-                savedListDiv.appendChild(button);
-            });
-
-        } else {
-            savedListDiv.textContent = '❌ リストの読み込みに失敗しました。';
-            console.error('List load error:', result.error);
-        }
-    } catch (e) {
-        savedListDiv.textContent = '❌ リスト取得APIへの接続に失敗しました。';
+    if (!res.ok) {
+      savedListDiv.textContent = 'リストの読み込みに失敗しました。';
+      return;
     }
+
+    if (result.names.length === 0) {
+      savedListDiv.textContent = '保存された設定はありません。';
+      return;
+    }
+
+    savedListDiv.innerHTML = '';
+    for (const name of result.names) {
+      const item = document.createElement('div');
+      item.className = 'saved-item';
+
+      const loadBtn = document.createElement('button');
+      loadBtn.className = 'btn-load';
+      loadBtn.textContent = name;
+      loadBtn.onclick = () => loadConfig(name);
+
+      const deleteBtn = document.createElement('button');
+      deleteBtn.className = 'btn-danger';
+      deleteBtn.title = '削除';
+      deleteBtn.textContent = '✕';
+      deleteBtn.onclick = () => deleteConfig(name);
+
+      item.appendChild(loadBtn);
+      item.appendChild(deleteBtn);
+      savedListDiv.appendChild(item);
+    }
+  } catch {
+    savedListDiv.textContent = 'リスト取得 API への接続に失敗しました。';
+  }
 }

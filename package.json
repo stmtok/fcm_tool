@@ -1,15 +1,28 @@
 {
   "name": "fcm_tool",
-  "version": "1.0.0",
-  "main": "send-fcm.js",
-  "license": "MIT",
-  "private": false,
+  "version": "2.0.0",
+  "description": "FCM テスト送信ツール (GUI + CLI)",
+  "private": true,
+  "main": "dist/cli/index.js",
   "scripts": {
-    "gui": "node gui/server.js"
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "cli": "node dist/cli/index.js",
+    "gui": "node dist/gui/server.js",
+    "dev:gui": "ts-node src/gui/server.ts",
+    "dev:cli": "ts-node src/cli/index.ts"
   },
   "dependencies": {
+    "commander": "^12.1.0",
     "express": "^5.1.0",
     "firebase-admin": "^13.6.0",
     "fs-extra": "^11.3.2"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/fs-extra": "^11.0.4",
+    "@types/node": "^22.0.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.6.0"
   }
 }

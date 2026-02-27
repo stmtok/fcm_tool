@@ -2,3 +2,5 @@ node_modules
 data
 *.lock
 saved_data
+saved/
+dist/
