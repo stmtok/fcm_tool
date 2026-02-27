@@ -9,15 +9,45 @@ const program = new Command();
 
 program
   .name('fcm')
-  .description('FCM テスト送信ツール')
-  .version('2.0.0')
-  .option('-t, --tokens <file>', '改行区切りのトークンファイルパス')
-  .option('--tokens-str <tokens>', 'カンマ区切りのトークン文字列')
-  .option('-p, --payload <file>', 'JSONペイロードファイルパス')
-  .option('--payload-str <json>', 'JSONペイロード文字列')
-  .option('-s, --saved <name>', '保存済み設定名（saved/ ディレクトリから読み込む）')
-  .option('--dry-run', '実際の送信を行わないドライランモード', false)
-  .option('-o, --output <file>', '失敗トークンを出力するJSONファイルパス');
+  .description('FCM テスト送信ツール (Firebase Admin SDK 使用)')
+  .version('2.0.0', '-V, --version', 'バージョンを表示')
+  .helpOption('-h, --help', 'ヘルプを表示')
+  .option('-t, --tokens <file>',       '改行区切りのデバイストークンファイルパス')
+  .option('--tokens-str <tokens>',     'カンマ区切りのデバイストークン文字列')
+  .option('-p, --payload <file>',      'JSON ペイロードファイルパス')
+  .option('--payload-str <json>',      'JSON ペイロード文字列')
+  .option('-s, --saved <name>',        '保存済み設定名 (saved/<name>.json を読み込む)')
+  .option('--dry-run',                 '送信せずに認証・データ読み込みのみ確認', false)
+  .option('-o, --output <file>',       '失敗トークンを書き出す JSON ファイルパス')
+  .addHelpText('after', `
+使用例:
+  # ファイルから読み込んで送信
+  $ fcm -t tokens.txt -p payload.json
+
+  # 保存済み設定から送信 (saved/dev.json)
+  $ fcm --saved dev
+
+  # dry-run: 内容確認のみ（実際には送信しない）
+  $ fcm --saved dev --dry-run
+
+  # 失敗トークンをファイルに書き出す
+  $ fcm -t tokens.txt -p payload.json -o failed.json
+
+  # 文字列で直接指定
+  $ fcm --tokens-str "TOKEN_A,TOKEN_B" \\
+        --payload-str '{"notification":{"title":"Test","body":"Hello"}}'
+
+ペイロード形式 (payload.json の例):
+  {
+    "notification": { "title": "タイトル", "body": "本文" },
+    "data": { "key": "value" },
+    "apns": { "payload": { "aps": { "sound": "default" } } }
+  }
+
+認証:
+  export GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json
+  fcm --saved dev
+`);
 
 program.action(async (options) => {
   const { tokens, tokensStr, payload, payloadStr, saved, dryRun, output } = options as {
