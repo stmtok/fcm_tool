@@ -1,118 +1,133 @@
-# 🚀 Firebase FCM テスト送信ツールキット (GUI & CLI)
+# Firebase FCM テスト送信ツールキット (GUI & CLI)
 
-本プロジェクトは、Firebase Cloud Messaging (FCM) のプッシュ通知をテスト・デバッグするための **GUI (Web画面)** と **CLI (コマンドライン)** の2つのツールを提供する統合キットです。
+Firebase Cloud Messaging (FCM) のプッシュ通知をテスト・デバッグするための **GUI (Web画面)** と **CLI (コマンドライン)** の統合ツールです。
 
-Firebase Admin SDK を利用し、安全かつ柔軟な送信テストを可能にします。
+## セットアップ
 
-## 🛠️ 共通のセットアップと認証情報
-
-両ツールとも同じ Node.js サーバー環境と Firebase 認証情報を共有します。
-
-### 依存パッケージのインストール
-
-プロジェクトルートディレクトリで、必要なパッケージをインストールします。
+### 1. 依存パッケージのインストール
 
 ```bash
-npm install express firebase-admin fs-extra
+npm install
 ```
 
-### サービスアカウントキーの取得と認証（必須）
+### 2. ビルド
 
-両ツールは Firebase Admin SDK を使用します。認証情報を安全に渡すため、**`GOOGLE_APPLICATION_CREDENTIALS`** 環境変数を使用してください。
-
-1.  **JSONファイルの取得**: Firebase Console の「プロジェクトの設定」→「サービスアカウント」から秘密鍵のJSONファイルをダウンロードします。
-2.  **環境変数の設定**: サーバーやCLIを実行する前に、ダウンロードしたJSONファイルへのパスを環境変数に設定します。
-
-#### 🔹 環境変数の設定例
+TypeScript をコンパイルします。
 
 ```bash
-# Linux/macOS
-export GOOGLE_APPLICATION_CREDENTIALS=/path/to/your-service-account-key.json
+npm run build
 ```
 
------
+### 3. 認証情報の設定（必須）
 
-## 💻 I. Web GUI ツール (ローカルサーバー)
+Firebase Admin SDK を使用します。`GOOGLE_APPLICATION_CREDENTIALS` 環境変数にサービスアカウントキー JSON のパスを設定してください。
 
-本ツールは、Web画面から視覚的にデバイストークンとペイロードを入力し、FCMを送信できるテスト用のWebアプリケーションです。
-
-### 💡 特徴
-
-  * **視覚的な入力**: デバイストークンとペイロード（JSON）をWeb画面から直接入力。
-  * **JSON整形機能**: 入力時の不正なカンマ（Trailing Comma）を自動修正し、整形されたJSONを出力。
-  * **テンプレート保存機能**: 入力内容をローカルファイル（`saved_data`フォルダ）にテンプレートとして永続化。
-
-### 📂 配置場所
-
-このツールは、サーバーのサブディレクトリに配置されています。
-
-```
-fcm-sender-tool/
-├── server.js
-└── public/
-    ├── index.html
-    └── script.js
-```
-
-### ⚙️ 使用方法
-
-1.  プロジェクトルートディレクトリでサーバーを起動します。
-
-    ```bash
-    node server.js
-    ```
-
-2.  ブラウザで **`http://localhost:3000`** にアクセスします。
-
-3.  画面の案内に従って、**デバイス トークン（改行区切り）とペイロード（JSON）を入力し、`送信`** ボタンでテストします。
-
------
-
-## ⚡ II. CLI ツール (コマンドライン)
-
-`send-fcm-hybrid.js` スクリプトを使用し、コマンドラインからデバイストークンとペイロードをファイルまたは文字列で指定して送信します。
-
-### 💡 特徴
-
-  * **ハイブリッド入力**: デバイストークンとペイロードを**ファイル**または**コマンドライン文字列**で指定可能。
-  * **マルチキャスト送信**: 複数のデバイストークンへの一斉送信（最大500件）に対応。
-
-### ⚙️ 使用方法
-
-`send-fcm-hybrid.js` スクリプトを実行し、以下のオプションを使用して送信先とペイロードを指定します。
-
-#### 📄 オプション一覧
-
-| オプション | 短縮形 | 入力タイプ | 説明 |
-| :--- | :--- | :--- | :--- |
-| `--tokens` | `-t` | ファイルパス | **改行区切り**のデバイストークンリストをファイルから読み込みます。 |
-| `--payload` | `-p` | ファイルパス | **JSON形式**のペイロードをファイルから読み込みます。 |
-| `--tokens-str` | なし | 文字列 | **カンマ区切り**のデバイストークンを直接文字列として指定します。 |
-| `--payload-str` | なし | 文字列 | **JSON形式**のペイロードを直接文字列として指定します。 |
-
-#### 🚀 実行例
-
-**例 1: ファイルから読み込む (推奨)**
+Firebase Console の「プロジェクトの設定」→「サービスアカウント」から秘密鍵の JSON をダウンロードします。
 
 ```bash
-node send-fcm-hybrid.js \
-  -t ./tokens.txt \
-  -p ./payload.json
+export GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account-key.json
 ```
 
-**例 2: 文字列で直接指定する**
+---
+
+## GUI ツール
+
+Web 画面からデバイストークンとペイロードを入力して送信するツールです。
+
+### 起動
 
 ```bash
-# 注意: JSON文字列はシングルクォートで囲み、内部のクォートはダブルクォートを使用してください。
+npm run gui
+```
 
-node send-fcm-hybrid.js \
+ブラウザで `http://localhost:3000` にアクセスします。
+
+`PORT` 環境変数でポート番号を変更できます（デフォルト: 3000）。
+
+### 機能
+
+- **トークン件数カウンター**: テキストエリアの入力に合わせてリアルタイム表示
+- **JSON 整形**: 末尾カンマ（Trailing Comma）を自動除去して整形
+- **失敗トークン表示**: 送信後に失敗したトークンを画面内に一覧表示（コピーボタン付き）
+- **設定の保存・読み込み・削除**: トークン＋ペイロードのセットを `saved/` フォルダに保存して再利用
+
+### API エンドポイント
+
+| メソッド | パス | 説明 |
+|---|---|---|
+| `POST` | `/send` | FCM 送信 |
+| `GET` | `/saved` | 保存済み設定一覧 |
+| `GET` | `/saved/:name` | 保存済み設定読み込み |
+| `POST` | `/saved` | 設定保存 |
+| `DELETE` | `/saved/:name` | 設定削除 |
+
+---
+
+## CLI ツール
+
+コマンドラインからデバイストークンとペイロードを指定して送信するツールです。
+
+### 使用方法
+
+```bash
+npm run cli -- [オプション]
+```
+
+または、ビルド後に直接実行:
+
+```bash
+node dist/cli/index.js [オプション]
+```
+
+### オプション一覧
+
+| オプション | 短縮形 | 説明 |
+|---|---|---|
+| `--tokens <file>` | `-t` | 改行区切りのトークンファイルパス |
+| `--tokens-str <tokens>` | | カンマ区切りのトークン文字列 |
+| `--payload <file>` | `-p` | JSON ペイロードファイルパス |
+| `--payload-str <json>` | | JSON ペイロード文字列 |
+| `--saved <name>` | `-s` | 保存済み設定名（`saved/<name>.json` を読み込む） |
+| `--dry-run` | | 実際の送信を行わないドライランモード |
+| `--output <file>` | `-o` | 失敗トークンを書き出す JSON ファイルパス |
+
+### 実行例
+
+**ファイルから読み込む:**
+
+```bash
+node dist/cli/index.js -t tokens.txt -p payload.json
+```
+
+**文字列で直接指定:**
+
+```bash
+node dist/cli/index.js \
   --tokens-str "TOKEN_A,TOKEN_B" \
-  --payload-str '{"notification": {"title": "Test", "body": "Direct message"}, "data": {"type": "test"}}'
+  --payload-str '{"notification": {"title": "Test", "body": "Message"}}'
 ```
 
-### 📝 ペイロードの構造
+**保存済み設定から送信:**
 
-`--payload` や `--payload-str` で指定するJSONは、FCM HTTP v1 APIのメッセージボディ（`message`オブジェクトの中身）に相当します。
+```bash
+node dist/cli/index.js --saved dev
+```
+
+**ドライランで確認:**
+
+```bash
+node dist/cli/index.js --saved dev --dry-run
+```
+
+**失敗トークンをファイルに保存:**
+
+```bash
+node dist/cli/index.js -t tokens.txt -p payload.json -o failed.json
+```
+
+### ペイロードの構造
+
+FCM HTTP v1 API の `message` オブジェクト（`tokens` フィールドを除く）を JSON で指定します。
 
 ```json
 {
@@ -123,12 +138,28 @@ node send-fcm-hybrid.js \
   "data": {
     "key1": "value1"
   }
-  // android, apns, webpush などのプラットフォーム固有のブロックも指定可能です
 }
 ```
 
------
+`android`, `apns`, `webpush` などのプラットフォーム固有フィールドも指定できます。
 
-## 🛑 エラー処理
+---
 
-CLI・GUIともに、送信成功数と失敗数を報告します。送信に失敗したトークン（例: `messaging/unregistered`）は無効化されている可能性が高いため、アプリケーションのデータベースから削除することを強く推奨します。
+## 保存済み設定の移行
+
+旧バージョン（`saved_data/`）のデータを移行するには:
+
+```bash
+cp saved_data/*.json saved/
+```
+
+---
+
+## エラー処理
+
+送信失敗トークン（例: `messaging/unregistered`）は無効化されている可能性が高いため、データベースから削除することを推奨します。
+
+- **GUI**: 送信後に画面内の「失敗したトークン一覧」に表示されます
+- **CLI**: 標準出力に表示され、`-o` オプションで JSON ファイルに書き出せます
+
+500 件を超えるトークンは自動的にチャンクに分割して順次送信されます。
